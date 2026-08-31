@@ -3,6 +3,8 @@ import { C, EXP_CATS, PAY_METHODS, pmColor } from '../config';
 import { fmt, today, exportToExcel, checkDuplicate } from '../utils';
 import { uploadImage } from '../store';
 import { PageTitle, NoteBox, FormGrid, DataTable, SummaryBar, FilterBar, Badge, ExportBtn, DateRangeFilter, filterDateRange } from '../components/ui';
+import AutoMatchModal from '../components/AutoMatchModal';
+import { rankReceiptsForExpense } from '../receiptMatcher';
 
 export default function Expense({ data, add, remove, update, S }) {
   const { expenses: items, clients, favorites } = data;
@@ -17,6 +19,7 @@ export default function Expense({ data, add, remove, update, S }) {
   const [pickerOpenFor, setPickerOpenFor] = useState(null); // 영수증 선택 모달 대상 지출 id
   const [sortBy, setSortBy] = useState('date_desc'); // date_desc | date_asc | amount_desc | amount_asc
   const [receiptFil, setReceiptFil] = useState('전체'); // 전체 | 등록 | 미등록
+  const [showAutoMatch, setShowAutoMatch] = useState(false);
   const receiptRef = useRef(null);
   const receiptTargetId = useRef(null);
 
@@ -89,28 +92,79 @@ export default function Expense({ data, add, remove, update, S }) {
     if (receiptRef.current) receiptRef.current.value = '';
   };
 
-  // 모달에서: 보관함 영수증 선택
+  // 보관함 영수증을 지출에 연결
+  // 자동 매칭과 수동 선택 모두 이 함수를 사용
+  // DB 스키마 변경 없이 동작:
+  //   expenses.image_url          ← 영수증 이미지 URL
+  //   receipt_storage.linked      ← true
+  //   receipt_storage.linked_expense_id ← 지출 id (역추적용)
   const linkFromStorage = async (expenseId, receipt) => {
-    setUploadingId(expenseId);
+    if (!expenseId || !receipt?.id || !receipt?.image_url) return false;
     try {
-      await update('expenses', expenseId, { image_url: receipt.image_url });
-      await update('receiptStorage', receipt.id, { linked: true, linked_expense_id: expenseId });
+      const ok1 = await update('expenses', expenseId, { image_url: receipt.image_url });
+      if (!ok1) return false;
+      const ok2 = await update('receiptStorage', receipt.id, { linked: true, linked_expense_id: expenseId });
+      if (!ok2) {
+        // 보관함 갱신 실패 시 지출도 되돌림 (데이터 정합성 유지)
+        await update('expenses', expenseId, { image_url: null });
+        return false;
+      }
+      return true;
     } catch (err) {
-      alert('연결 중 오류가 발생했습니다.');
+      console.error('영수증 연결 실패:', err);
+      return false;
     }
+  };
+
+  // 모달에서 수동 선택 시 (UI 상태 관리 포함)
+  const handleManualLink = async (expenseId, receipt) => {
+    setUploadingId(expenseId);
+    const ok = await linkFromStorage(expenseId, receipt);
+    if (!ok) alert('연결 중 오류가 발생했습니다. 다시 시도해주세요.');
     setUploadingId(null);
     setPickerOpenFor(null);
   };
 
-  // 매칭 점수 계산 (높을수록 우선): 2=날짜+금액, 1=날짜만, 0=불일치
-  const matchScore = (receipt, expense) => {
-    if (!receipt || !expense) return 0;
-    const sameDate = receipt.date && expense.date && receipt.date === expense.date;
-    const sameAmount = Math.abs(Number(receipt.amount || 0) - Number(expense.amount || 0)) < 1;
-    if (sameDate && sameAmount) return 2;
-    if (sameDate) return 1;
-    return 0;
+  // 영수증 연결 해제
+  const handleUnlink = async (expense) => {
+    const storage = data.receiptStorage || [];
+    // 이 지출에 연결된 보관함 영수증 찾기 (linked_expense_id 우선, 없으면 URL로)
+    const receipt =
+      storage.find(r => r.linked_expense_id === expense.id) ||
+      storage.find(r => r.image_url && r.image_url === expense.image_url);
+
+    const msg = receipt
+      ? '이 지출의 영수증 연결을 해제하시겠습니까?\n\n영수증은 보관함으로 돌아가며, 다시 연결할 수 있습니다.'
+      : '이 지출의 영수증을 제거하시겠습니까?\n\n(보관함에 없는 직접 업로드 이미지입니다. 제거하면 다시 첨부해야 합니다.)';
+    if (!confirm(msg)) return;
+
+    setUploadingId(expense.id);
+    try {
+      await update('expenses', expense.id, { image_url: null });
+      if (receipt) {
+        await update('receiptStorage', receipt.id, { linked: false, linked_expense_id: null });
+      }
+    } catch (err) {
+      alert('연결 해제 중 오류가 발생했습니다.');
+    }
+    setUploadingId(null);
   };
+
+  // 자동 매칭 모달에서 사용 (진행률 표시를 위해 boolean 반환)
+  const handleAutoMatchApply = async (expenseId, receipt) => {
+    return await linkFromStorage(expenseId, receipt);
+  };
+
+  // 자동 매칭 대상 통계 (버튼에 표시)
+  const autoMatchStats = useMemo(() => {
+    const unlinkedReceipts = (data.receiptStorage || []).filter(r => !r.linked);
+    const expensesWithoutReceipt = items.filter(e => !e.image_url);
+    return {
+      receipts: unlinkedReceipts.length,
+      expenses: expensesWithoutReceipt.length,
+      possible: unlinkedReceipts.length > 0 && expensesWithoutReceipt.length > 0,
+    };
+  }, [data.receiptStorage, items]);
 
   const filtered = useMemo(() => {
     let result = filterDateRange(items, dateFrom, dateTo);
@@ -163,10 +217,16 @@ export default function Expense({ data, add, remove, update, S }) {
         {r.memo || '메모 입력'}
       </span>
     )},
-    { key:'image_url', label:'영수증', render:r => r.image_url ? (
-      <a href={r.image_url} target="_blank" rel="noopener" style={{ color:C.ac, fontSize:11, textDecoration:'underline' }}>보기</a>
-    ) : uploadingId === r.id ? (
-      <span style={{ fontSize:11, color:C.txm }}>업로드중...</span>
+    { key:'image_url', label:'영수증', render:r => uploadingId === r.id ? (
+      <span style={{ fontSize:11, color:C.txm }}>처리중...</span>
+    ) : r.image_url ? (
+      <span style={{ display:'inline-flex', gap:6, alignItems:'center', whiteSpace:'nowrap' }}>
+        <a href={r.image_url} target="_blank" rel="noopener" style={{ color:C.ac, fontSize:11, textDecoration:'underline' }}>보기</a>
+        <button onClick={() => handleUnlink(r)} title="연결 해제"
+          style={{ background:'none', border:'none', color:C.txm, fontSize:11, cursor:'pointer', padding:0, textDecoration:'underline' }}>
+          해제
+        </button>
+      </span>
     ) : (
       <button onClick={() => openReceiptPicker(r.id)}
         style={{ background:'none', border:`1px solid ${C.ac}44`, borderRadius:6, padding:'3px 8px', fontSize:11, color:C.ac, cursor:'pointer', whiteSpace:'nowrap' }}>
@@ -253,29 +313,50 @@ export default function Expense({ data, add, remove, update, S }) {
             );
           })}
         </div>
+
+        {/* 자동 매칭 버튼 */}
+        <div style={{ marginLeft:'auto' }}>
+          <button onClick={() => setShowAutoMatch(true)}
+            disabled={!autoMatchStats.possible}
+            title={autoMatchStats.possible
+              ? `미연결 영수증 ${autoMatchStats.receipts}건 · 영수증 없는 지출 ${autoMatchStats.expenses}건`
+              : '보관함에 미연결 영수증이 없거나, 영수증이 필요한 지출이 없습니다'}
+            style={{
+              padding:'6px 14px', borderRadius:7, fontSize:12, fontWeight:600,
+              border:`1px solid ${autoMatchStats.possible ? C.ok+'66' : C.bd}`,
+              background: autoMatchStats.possible ? C.ok+'18' : 'transparent',
+              color: autoMatchStats.possible ? C.ok : C.txm,
+              cursor: autoMatchStats.possible ? 'pointer' : 'not-allowed',
+              whiteSpace:'nowrap',
+            }}>
+            ⚡ 영수증 자동 매칭
+            {autoMatchStats.possible && (
+              <span style={{ fontSize:10, opacity:0.8, marginLeft:5 }}>({autoMatchStats.receipts}건 대기)</span>
+            )}
+          </button>
+        </div>
       </div>
 
       <SummaryBar label={`${fil==='전체'?'조회 지출':fil+' 지출'}${receiptFil!=='전체'?' · 영수증 '+receiptFil:''} (${filtered.length}건)`} amount={total} color={C.no} S={S} />
       <DataTable columns={cols} data={filtered} onDelete={id => remove('expenses',id)} emptyText="지출 내역 없음" S={S} />
 
-      {/* ─── 영수증 첨부 모달 ─── */}
+      {/* ─── 영수증 첨부 모달 (수동 선택) ─── */}
       {pickerOpenFor && (() => {
         const expense = items.find(i => i.id === pickerOpenFor);
         if (!expense) return null;
 
         const allReceipts = (data.receiptStorage || []).filter(r => !r.linked);
-        // 매칭 점수 + 정렬 (높은 점수 우선)
-        const scored = allReceipts.map(r => ({ ...r, _score: matchScore(r, expense) }));
-        scored.sort((a, b) => b._score - a._score || (b.date || '').localeCompare(a.date || ''));
+        // 매칭 엔진으로 점수 계산 후 순위 정렬
+        const ranked = rankReceiptsForExpense(expense, allReceipts, 50);
 
-        const exactMatchCount = scored.filter(r => r._score === 2).length;
-        const dateMatchCount = scored.filter(r => r._score === 1).length;
+        const strongCount = ranked.filter(x => x.score.total >= 90).length;
+        const mediumCount = ranked.filter(x => x.score.total >= 70 && x.score.total < 90).length;
 
         return (
           <div onClick={() => setPickerOpenFor(null)}
             style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.7)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:20 }}>
             <div onClick={e => e.stopPropagation()}
-              style={{ background:C.sf, borderRadius:12, border:`1px solid ${C.bd}`, width:'100%', maxWidth:680, maxHeight:'85vh', display:'flex', flexDirection:'column', overflow:'hidden' }}>
+              style={{ background:C.sf, borderRadius:12, border:`1px solid ${C.bd}`, width:'100%', maxWidth:700, maxHeight:'85vh', display:'flex', flexDirection:'column', overflow:'hidden' }}>
 
               {/* 헤더 */}
               <div style={{ padding:'16px 20px', borderBottom:`1px solid ${C.bd}`, display:'flex', justifyContent:'space-between', alignItems:'center' }}>
@@ -299,38 +380,48 @@ export default function Expense({ data, add, remove, update, S }) {
               {/* 보관함 매칭 안내 */}
               <div style={{ padding:'10px 20px', background:C.sf2, fontSize:11, color:C.txd, display:'flex', gap:14, flexWrap:'wrap' }}>
                 <span>📸 영수증 보관함 ({allReceipts.length}건)</span>
-                {exactMatchCount > 0 && <span style={{ color:C.no, fontWeight:600 }}>🔴 날짜+금액 일치 {exactMatchCount}건</span>}
-                {dateMatchCount > 0 && <span style={{ color:C.ok, fontWeight:600 }}>🟢 날짜 일치 {dateMatchCount}건</span>}
+                {strongCount > 0 && <span style={{ color:C.ok, fontWeight:600 }}>● 매우 유력 {strongCount}건</span>}
+                {mediumCount > 0 && <span style={{ color:C.warn, fontWeight:600 }}>● 가능성 있음 {mediumCount}건</span>}
+                <span style={{ marginLeft:'auto', color:C.txm }}>점수 높은 순 정렬</span>
               </div>
 
               {/* 보관함 목록 */}
               <div style={{ overflowY:'auto', flex:1 }}>
-                {scored.length === 0 ? (
+                {ranked.length === 0 ? (
                   <div style={{ padding:30, textAlign:'center', color:C.txm, fontSize:12 }}>보관함에 미연결 영수증이 없습니다</div>
                 ) : (
-                  scored.map(r => {
-                    const bg = r._score === 2 ? C.no+'18' : r._score === 1 ? C.ok+'15' : 'transparent';
-                    const border = r._score === 2 ? `1px solid ${C.no}55` : r._score === 1 ? `1px solid ${C.ok}55` : `1px solid ${C.bd}`;
-                    const tag = r._score === 2 ? <span style={{ fontSize:10, fontWeight:700, color:C.no, background:C.no+'22', padding:'2px 6px', borderRadius:4 }}>날짜+금액 일치</span>
-                              : r._score === 1 ? <span style={{ fontSize:10, fontWeight:700, color:C.ok, background:C.ok+'22', padding:'2px 6px', borderRadius:4 }}>날짜 일치</span>
-                              : null;
+                  ranked.map(({ receipt: r, score }) => {
+                    const s = score.total;
+                    const level = s >= 90 ? 'high' : s >= 70 ? 'mid' : s >= 50 ? 'low' : 'none';
+                    const col = level === 'high' ? C.ok : level === 'mid' ? C.warn : level === 'low' ? C.ac : C.txm;
+                    const bg = level === 'high' ? C.ok+'12' : level === 'mid' ? C.warn+'0d' : 'transparent';
+                    const tagText = level === 'high' ? '매우 유력' : level === 'mid' ? '가능성 있음' : level === 'low' ? '약한 일치' : '';
+
                     return (
                       <div key={r.id}
                         style={{ display:'flex', gap:12, padding:'10px 20px', borderBottom:`1px solid ${C.bd}`, background:bg, alignItems:'center' }}>
                         {r.image_url && (
-                          <img src={r.image_url} alt="" style={{ width:48, height:48, objectFit:'cover', borderRadius:6, border, flexShrink:0 }} />
+                          <img src={r.image_url} alt="" style={{ width:48, height:48, objectFit:'cover', borderRadius:6, border:`1px solid ${level==='none'?C.bd:col+'55'}`, flexShrink:0 }} />
                         )}
                         <div style={{ flex:1, minWidth:0 }}>
-                          <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:3 }}>
+                          <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:3, flexWrap:'wrap' }}>
                             <span style={{ fontSize:13, fontWeight:600 }}>{r.client || '(거래처 없음)'}</span>
-                            {tag}
+                            {tagText && (
+                              <span style={{ fontSize:10, fontWeight:700, color:col, background:col+'22', padding:'2px 6px', borderRadius:4 }}>
+                                {tagText}
+                              </span>
+                            )}
+                            <span style={{ fontSize:10, color:C.txm }}>{s}점</span>
                           </div>
                           <div style={{ fontSize:11, color:C.txd }}>
                             {r.date || '-'} · ₩{fmt(r.amount || 0)}
                             {r.memo && <> · {r.memo}</>}
                           </div>
+                          <div style={{ fontSize:10, color:C.txm, marginTop:2 }}>
+                            {score.date.reason} · {score.amount.reason}
+                          </div>
                         </div>
-                        <button onClick={() => linkFromStorage(pickerOpenFor, r)}
+                        <button onClick={() => handleManualLink(pickerOpenFor, r)}
                           style={{ ...S.btn, padding:'6px 14px', fontSize:12, flexShrink:0 }}>
                           연결
                         </button>
@@ -351,6 +442,17 @@ export default function Expense({ data, add, remove, update, S }) {
           </div>
         );
       })()}
+
+      {/* ─── 자동 매칭 모달 ─── */}
+      {showAutoMatch && (
+        <AutoMatchModal
+          receipts={data.receiptStorage || []}
+          expenses={items}
+          onClose={() => setShowAutoMatch(false)}
+          onApply={handleAutoMatchApply}
+          S={S}
+        />
+      )}
     </div>
   );
 }
