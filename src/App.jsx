@@ -127,7 +127,7 @@ export default function App() {
   // 데스크톱: 기존 UI
   return (
     <Layout tab={tab} setTab={setTab} data={data} fontSize={fontSize}>
-      {tab === 'dashboard'  && <Dashboard {...pp} />}
+      {tab === 'dashboard'  && <Dashboard {...pp} setTab={setTab} />}
       {tab === 'bankUpload' && <BankUpload {...pp} addBulk={addBulk} />}
       {tab === 'revenue'    && <Revenue {...pp} />}
       {tab === 'expense'    && <Expense {...pp} />}
