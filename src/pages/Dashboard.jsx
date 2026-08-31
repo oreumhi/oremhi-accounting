@@ -3,7 +3,7 @@ import { C, getTaxDeadlines } from '../config';
 import { fmt, thisMonth, sumBy, filterMonth, toMonthly } from '../utils';
 import { StatCard, PageTitle, BarItem, StatGrid } from '../components/ui';
 
-export default function Dashboard({ data, S }) {
+export default function Dashboard({ data, S, setTab }) {
   const m = thisMonth();
   const { revenue, expenses, recurring, payroll, clients, budgets } = data;
 
@@ -62,20 +62,44 @@ export default function Dashboard({ data, S }) {
     ...revenue.map(r => ({ ...r, _t: '매출', _c: C.ok, _s: '매출' })),
   ].sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 6);
 
-  // 마지막 거래내역 업로드 시간
-  const lastUpload = (() => {
+  // 마지막 거래내역 업로드 시간 + 경과일
+  // lastUpload     : "2026-08-31 17:32" 형태 문자열 (없으면 null)
+  // lastUploadDays : 오늘 기준 며칠 지났는지 (0 = 오늘, 없으면 null)
+  const { lastUpload, lastUploadDays } = (() => {
     try {
       const ts = localStorage.getItem('oh_last_upload');
-      if (!ts) return null;
+      if (!ts) return { lastUpload: null, lastUploadDays: null };
       const d = new Date(ts);
+      if (isNaN(d.getTime())) return { lastUpload: null, lastUploadDays: null };
       const y = d.getFullYear();
       const mo = String(d.getMonth() + 1).padStart(2, '0');
       const day = String(d.getDate()).padStart(2, '0');
       const h = String(d.getHours()).padStart(2, '0');
       const min = String(d.getMinutes()).padStart(2, '0');
-      return `${y}-${mo}-${day} ${h}:${min}`;
-    } catch { return null; }
+      const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+      return { lastUpload: `${y}-${mo}-${day} ${h}:${min}`, lastUploadDays: days };
+    } catch { return { lastUpload: null, lastUploadDays: null }; }
   })();
+
+  // 정기 정리 워크플로우 단계 정의
+  // go 값이 있으면 클릭 시 해당 메뉴로 이동 (App.jsx의 탭 키와 일치해야 함)
+  const flowSteps = [
+    { n: 1, label: '신한은행에서 거래내역 엑셀 다운로드' },
+    { n: 2, label: '거래내역 업로드에 파일 올리기', go: 'bankUpload' },
+    { n: 3, label: '지출관리에서 분류 확인', go: 'expense' },
+    { n: 4, label: '⚡ 영수증 자동 매칭 실행', go: 'expense' },
+  ];
+
+  // 마지막 업로드 경과일에 따른 상태 칩 (색·문구)
+  const uploadStatus = lastUploadDays === null
+    ? { text: '업로드 기록 없음', color: C.txm }
+    : lastUploadDays === 0
+      ? { text: '오늘 업로드 완료', color: C.ok }
+      : lastUploadDays <= 7
+        ? { text: `${lastUploadDays}일 전 업로드`, color: C.ok }
+        : lastUploadDays <= 30
+          ? { text: `${lastUploadDays}일 전 업로드`, color: C.warn }
+          : { text: `${lastUploadDays}일 전 업로드 · 밀렸어요!`, color: C.no };
 
   return (
     <div>
@@ -102,6 +126,44 @@ export default function Dashboard({ data, S }) {
           ))}
         </div>
       )}
+
+      {/* 정기 정리 순서 (고정 워크플로우 안내) — 진형님 요청: 가끔 들어와도 헷갈리지 않도록 */}
+      <div style={{ ...S.card, borderColor: C.ac + '3a', background: C.ac + '08', marginBottom: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 6 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.ac }}>📋 정기 정리 순서</div>
+          <span style={{ fontSize: 11, fontWeight: 600, color: uploadStatus.color, background: uploadStatus.color + '18', border: `1px solid ${uploadStatus.color}44`, padding: '3px 10px', borderRadius: 20 }}>
+            {uploadStatus.text}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+          {flowSteps.map((step, i) => (
+            <React.Fragment key={step.n}>
+              {i > 0 && <span style={{ color: C.txm, fontSize: 13, fontWeight: 700 }}>→</span>}
+              <div
+                onClick={() => { if (step.go && setTab) setTab(step.go); }}
+                title={step.go ? '클릭하면 해당 화면으로 이동합니다' : undefined}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 7,
+                  padding: '7px 12px', borderRadius: 8, fontSize: 12,
+                  background: step.go ? C.sf2 : 'transparent',
+                  border: `1px solid ${step.go ? C.ac + '55' : C.bd}`,
+                  cursor: step.go && setTab ? 'pointer' : 'default',
+                  color: C.tx,
+                }}>
+                <span style={{
+                  width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
+                  background: C.ac + '22', color: C.ac, fontSize: 11, fontWeight: 700,
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                }}>{step.n}</span>
+                <span>{step.label}</span>
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
+        <div style={{ fontSize: 10, color: C.txm, marginTop: 8 }}>
+          가끔 들어와도 이 순서대로만 하면 됩니다 · ②~④는 클릭하면 해당 화면으로 이동
+        </div>
+      </div>
 
       {/* 예산 초과 경고 */}
       {budgetWarnings.length > 0 && (
