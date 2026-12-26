@@ -10,7 +10,60 @@ import { uid } from './utils';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 export const hasSB = url && key && !url.includes('your-project');
-export const sb = hasSB ? createClient(url, key) : null;
+export const sb = hasSB ? createClient(url, key, { auth: { flowType: 'pkce' } }) : null;
+
+// ─── 로그인 (회사 구글 계정, 대표만) ───
+export async function signInWithGoogle() {
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: 'google', options: { redirectTo: window.location.origin, queryParams: { prompt: 'select_account' } },
+  });
+  return !error;
+}
+export async function signOut() { await sb.auth.signOut({ scope: 'local' }); }   // 이 기기만 로그아웃
+
+// 'out' 로그인 전 / 'denied' 대표 계정이 아님 / 'slow' 서버 응답 없음 / 'in'
+export async function checkLogin() {
+  if (!sb) return 'in';   // 서버 없이 이 기기에만 저장하는 모드
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return 'out';
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) await new Promise(r => setTimeout(r, 1500 * i));
+    const { data, error } = await sb.rpc('my_profile');
+    if (!error) return data?.role === 'admin' ? 'in' : 'denied';
+    if (error.code === 'PGRST301' || error.code === 'PGRST303') { await signOut(); return 'out'; }
+  }
+  return 'slow';
+}
+
+// ─── 영수증 사진 열기 ───
+// 보관함이 비공개라 저장된 주소로는 열리지 않는다. 로그인한 동안만 되는 1시간짜리 주소를 받아 쓴다.
+// 목록에 사진이 많아서 한꺼번에 모아 100장씩 묶어 묻는다.
+const _signed = new Map();   // 경로 → { url: Promise, until }
+let _wait = null;
+export function receiptUrl(imageUrl) {
+  const m = /\/receipts\/(receipts\/[^?]+)/.exec(imageUrl || '');
+  if (!sb || !m) return Promise.resolve(imageUrl || null);
+  const path = decodeURIComponent(m[1]);
+  const hit = _signed.get(path);
+  if (hit && Date.now() < hit.until) return hit.url;
+  if (!_wait) { _wait = []; setTimeout(signWaiting, 30); }
+  const url = new Promise(done => _wait.push({ path, done }));
+  _signed.set(path, { url, until: Date.now() + 50 * 60 * 1000 });
+  return url;
+}
+async function signWaiting() {
+  const list = _wait; _wait = null;
+  for (let i = 0; i < list.length; i += 100) {
+    const part = list.slice(i, i + 100);
+    const { data, error } = await sb.storage.from('receipts').createSignedUrls(part.map(x => x.path), 3600);
+    if (error) console.error('영수증 열기:', error.message);
+    part.forEach((x, k) => {
+      const u = data?.[k]?.signedUrl || null;
+      if (!u) _signed.delete(x.path);
+      x.done(u);
+    });
+  }
+}
 
 // ─── 테이블 설정 ───
 const TABLES = {
@@ -101,9 +154,10 @@ export async function scanReceipt(file) {
       reader.readAsDataURL(file);
     });
     const mediaType = file.type || 'image/jpeg';
+    const token = sb ? (await sb.auth.getSession()).data.session?.access_token : '';
     const res = await fetch('/api/scan-receipt', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ image: base64, mediaType }),
     });
     if (!res.ok) return null;

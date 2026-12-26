@@ -8,6 +8,7 @@
 // ============================================
 
 import React, { useState, useRef, useMemo } from 'react';
+import { ReceiptImage } from '../components/ReceiptImage';
 import { C, EXP_CATS, PAY_METHODS } from '../config';
 import { fmt, today } from '../utils';
 import { uploadImage } from '../store';
@@ -264,7 +265,7 @@ export default function Receipt({ data, add, remove, update, S }) {
               <div style={{display:'grid',gap:8}}>
                 {sorted.map(item => (
                   <div key={item.id} style={{display:'flex',gap:14,padding:12,background:C.sf2,borderRadius:10,border:`1px solid ${item.linked ? C.ok+'33' : C.bd}`,alignItems:'center'}}>
-                    {item.image_url && <img src={item.image_url} alt="영수증" style={{width:56,height:56,objectFit:'cover',borderRadius:8,border:`1px solid ${C.bd}`,flexShrink:0}} />}
+                    {item.image_url && <ReceiptImage src={item.image_url} alt="영수증" style={{width:56,height:56,objectFit:'cover',borderRadius:8,border:`1px solid ${C.bd}`,flexShrink:0}} />}
                     {editId === item.id ? (
                       <div style={{flex:1,display:'grid',gridTemplateColumns:'1fr 1fr 1fr 1fr',gap:6,alignItems:'end'}}>
                         <input type="date" style={{...S.inp,padding:'6px 8px',fontSize:12}} value={storageForm.date} onChange={e => setStorageForm({...storageForm,date:e.target.value})} />
@@ -353,8 +354,8 @@ export default function Receipt({ data, add, remove, update, S }) {
                 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(150px,1fr))',gap:10}}>
                   {searched.slice(0, showCount).map(item => (
                     <div key={item.id} style={{background:C.sf2,border:`1px solid ${C.bd}`,borderRadius:10,overflow:'hidden'}}>
-                      <img src={item.image_url} alt="영수증" loading="lazy"
-                        onClick={() => window.open(item.image_url, '_blank', 'noopener')}
+                      <ReceiptImage src={item.image_url} alt="영수증" loading="lazy"
+                        open
                         title="클릭하면 원본 크기로 열립니다"
                         style={{width:'100%',height:140,objectFit:'cover',cursor:'pointer',display:'block',background:C.sf}} />
                       <div style={{padding:'7px 9px'}}>

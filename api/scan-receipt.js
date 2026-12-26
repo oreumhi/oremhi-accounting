@@ -1,11 +1,13 @@
 export default async function handler(req, res) {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') return res.status(200).end();
-
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  // 로그인한 대표만 사용 (밖에서 불러 AI 요금이 나가지 않게)
+  const who = await fetch(`${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/my_profile`, {
+    method: 'POST',
+    headers: { apikey: process.env.VITE_SUPABASE_ANON_KEY, Authorization: req.headers.authorization || '', 'Content-Type': 'application/json' },
+    body: '{}',
+  }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  if (who?.role !== 'admin') return res.status(401).json({ error: '로그인이 필요합니다' });
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'ANTHROPIC_API_KEY를 설정해주세요' });

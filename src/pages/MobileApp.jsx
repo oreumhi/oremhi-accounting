@@ -12,6 +12,7 @@
 // ============================================
 
 import React, { useState, useMemo, useRef } from 'react';
+import { ReceiptImage, ReceiptLink } from '../components/ReceiptImage';
 import { C, EXP_CATS, REV_CATS, PAY_METHODS } from '../config';
 import { fmt, today, uid, sumBy, filterMonth } from '../utils';
 import { uploadImage, scanReceipt } from '../store';
@@ -308,7 +309,7 @@ function ExpenseTab({ data, add, remove, update }) {
               <div style={{ fontSize:15, fontWeight:700, color:C.no }}>₩{fmt(item.amount)}</div>
               <div style={{ display:'flex', gap:6, marginTop:6 }}>
                 {item.image_url ? (
-                  <a href={item.image_url} target="_blank" rel="noopener" style={{ background:'none', border:`1px solid ${C.ok}44`, borderRadius:6, padding:'4px 10px', color:C.ok, fontSize:11, textDecoration:'none', display:'inline-block' }}>영수증보기</a>
+                  <ReceiptLink src={item.image_url} style={{ background:'none', border:`1px solid ${C.ok}44`, borderRadius:6, padding:'4px 10px', color:C.ok, fontSize:11, textDecoration:'none', display:'inline-block' }}>영수증보기</ReceiptLink>
                 ) : uploadingId === item.id ? (
                   <span style={{ fontSize:11, color:C.txm, padding:'4px 10px' }}>업로드중...</span>
                 ) : (
@@ -461,7 +462,7 @@ function ReceiptTab({ data, add, remove, update }) {
                     /* 수정 모드 */
                     <div>
                       <div style={{ display: 'flex', gap: 12, marginBottom: 10 }}>
-                        {item.image_url && <img src={item.image_url} alt="영수증" style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8, border: `1px solid ${C.bd}` }} />}
+                        {item.image_url && <ReceiptImage src={item.image_url} alt="영수증" style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8, border: `1px solid ${C.bd}` }} />}
                         <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: C.warn }}>✏️ 수정 중</div>
                       </div>
                       <div style={{ display: 'grid', gap: 8 }}>
@@ -492,7 +493,7 @@ function ReceiptTab({ data, add, remove, update }) {
                   ) : (
                     /* 보기 모드 */
                     <div style={{ display: 'flex', gap: 12 }}>
-                      {item.image_url && <img src={item.image_url} alt="영수증" style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8, border: `1px solid ${C.bd}` }} />}
+                      {item.image_url && <ReceiptImage src={item.image_url} alt="영수증" style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8, border: `1px solid ${C.bd}` }} />}
                       <div style={{ flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ fontSize: 13, fontWeight: 600 }}>{item.client || '거래처 미입력'}</span>

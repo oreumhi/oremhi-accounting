@@ -9,6 +9,7 @@
 // ============================================
 
 import React, { useState, useRef, useMemo } from 'react';
+import { ReceiptImage } from '../components/ReceiptImage';
 import * as XLSX from 'xlsx';
 import { C, EXP_CATS, REV_CATS, PAY_METHODS } from '../config';
 import { fmt, uid, today } from '../utils';
@@ -558,7 +559,7 @@ export default function BankUpload({ data, add, addBulk, remove, update, S }) {
                                     <div style={{ maxHeight: 150, overflowY: 'auto' }}>
                                       {unlinkedReceipts.map(r => (
                                         <div key={r.id} onClick={() => handleLinkReceipt(item._id, r)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', cursor: 'pointer', borderRadius: 6, fontSize: 11 }} onMouseEnter={e => e.currentTarget.style.background = C.sf2} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                          {r.image_url && <img src={r.image_url} style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 4 }} />}
+                                          {r.image_url && <ReceiptImage src={r.image_url} style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 4 }} />}
                                           <div>
                                             <div>{r.client || '미입력'}</div>
                                             <div style={{ color: C.txm }}>{r.date}{r.amount > 0 ? ` · ₩${fmt(r.amount)}` : ''}</div>

@@ -5,7 +5,7 @@
 import React, { useState, useEffect } from 'react';
 import { C, FONT_SIZES, getStyles } from './config';
 import { hashPin } from './utils';
-import { useStore, loadSettings, saveSettings } from './store';
+import { useStore, loadSettings, checkLogin, signInWithGoogle, signOut } from './store';
 import { Layout } from './components/Layout';
 
 import Dashboard from './pages/Dashboard';
@@ -69,8 +69,36 @@ function PasswordLock({ onUnlock }) {
   );
 }
 
-// ─── 메인 앱 ───
+// ─── 로그인 화면 (대표 구글 계정만) ───
+function LoginScreen({ state, onRetry }) {
+  const text = { out: '', denied: '이 계정으로는 회계 자료를 볼 수 없습니다', slow: '서버가 응답하지 않습니다. 잠시 후 다시 시도해 주세요' }[state];
+  const go = async () => { if (state === 'slow') return onRetry(); if (state === 'denied') await signOut(); await signInWithGoogle(); };
+  return (
+    <div style={{ minHeight:'100vh', background:C.bg, display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
+      <div style={{ background:C.sf, border:`1px solid ${C.bd}`, borderRadius:16, padding:40, textAlign:'center', maxWidth:360, width:'100%' }}>
+        <div style={{ fontSize:40, marginBottom:16 }}>🔒</div>
+        <div style={{ fontSize:18, fontWeight:700, color:C.ac, marginBottom:6 }}>주식회사 오름히</div>
+        <div style={{ fontSize:13, color:C.txd, marginBottom:24 }}>회계관리 시스템</div>
+        {text && <div style={{ color:C.no, fontSize:13, marginBottom:14 }}>{text}</div>}
+        <button onClick={go} style={{ background:C.ac, color:'#fff', border:'none', borderRadius:8, padding:'12px 0', cursor:'pointer', fontWeight:600, fontSize:15, width:'100%' }}>
+          {state === 'slow' ? '다시 시도' : state === 'denied' ? '다른 계정으로 로그인' : '회사 구글 계정으로 로그인'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── 로그인 확인 뒤에만 자료를 부른다 ───
 export default function App() {
+  const [state, setState] = useState('check');
+  const check = () => { setState('check'); checkLogin().then(setState); };
+  useEffect(check, []);
+  if (state === 'check') return <div style={{ minHeight:'100vh', background:C.bg }} />;
+  return state === 'in' ? <Main /> : <LoginScreen state={state} onRetry={check} />;
+}
+
+// ─── 메인 앱 ───
+function Main() {
   const [tab, setTab] = useState('dashboard');
   const [settings, setSettings] = useState({ pin_hash:null, font_size:'medium' });
   const [locked, setLocked] = useState(true);

@@ -9,6 +9,7 @@
 // ============================================
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { ReceiptImage } from './ReceiptImage';
 import { C } from '../config';
 import { fmt } from '../utils';
 import { computeMatches, THRESHOLDS } from '../receiptMatcher';
@@ -98,7 +99,7 @@ export default function AutoMatchModal({ receipts, expenses, onClose, onApply, S
             style={{ marginTop: 3, width: 16, height: 16, cursor: 'pointer', flexShrink: 0 }} />
 
           {m.receipt.image_url && (
-            <img src={m.receipt.image_url} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6, border: `1px solid ${C.bd}`, flexShrink: 0 }} />
+            <ReceiptImage src={m.receipt.image_url} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6, border: `1px solid ${C.bd}`, flexShrink: 0 }} />
           )}
 
           <div style={{ flex: 1, minWidth: 0 }}>

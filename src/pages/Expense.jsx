@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { ReceiptImage, ReceiptLink } from '../components/ReceiptImage';
 import { C, EXP_CATS, PAY_METHODS, pmColor } from '../config';
 import { fmt, today, exportToExcel, checkDuplicate } from '../utils';
 import { uploadImage } from '../store';
@@ -221,7 +222,7 @@ export default function Expense({ data, add, remove, update, S }) {
       <span style={{ fontSize:11, color:C.txm }}>처리중...</span>
     ) : r.image_url ? (
       <span style={{ display:'inline-flex', gap:6, alignItems:'center', whiteSpace:'nowrap' }}>
-        <a href={r.image_url} target="_blank" rel="noopener" style={{ color:C.ac, fontSize:11, textDecoration:'underline' }}>보기</a>
+        <ReceiptLink src={r.image_url} style={{ color:C.ac, fontSize:11, textDecoration:'underline' }}>보기</ReceiptLink>
         <button onClick={() => handleUnlink(r)} title="연결 해제"
           style={{ background:'none', border:'none', color:C.txm, fontSize:11, cursor:'pointer', padding:0, textDecoration:'underline' }}>
           해제
@@ -401,7 +402,7 @@ export default function Expense({ data, add, remove, update, S }) {
                       <div key={r.id}
                         style={{ display:'flex', gap:12, padding:'10px 20px', borderBottom:`1px solid ${C.bd}`, background:bg, alignItems:'center' }}>
                         {r.image_url && (
-                          <img src={r.image_url} alt="" style={{ width:48, height:48, objectFit:'cover', borderRadius:6, border:`1px solid ${level==='none'?C.bd:col+'55'}`, flexShrink:0 }} />
+                          <ReceiptImage src={r.image_url} alt="" style={{ width:48, height:48, objectFit:'cover', borderRadius:6, border:`1px solid ${level==='none'?C.bd:col+'55'}`, flexShrink:0 }} />
                         )}
                         <div style={{ flex:1, minWidth:0 }}>
                           <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:3, flexWrap:'wrap' }}>
